@@ -15,3 +15,13 @@
 ```
     ssh -i ~/.ssh/lab_key -o IdentitiesOnly=yes root@LAB_IP
 ```
+
+added a new ssh key to the server and then procceded with 2.5
+first installed unattended instller
+then turned it on and checked its enabled status and time
+
+Install it: sudo apt update && sudo apt install -y unattended-upgrades
+Turn it on: sudo dpkg-reconfigure -plow unattended-upgrades and choose Yes.
+Check it's enabled: cat /etc/apt/apt.conf.d/20auto-upgrades. Both lines should end in "1";.
+Test it safely: sudo unattended-upgrade --dry-run --debug | tail -20
+Check the timer: systemctl status apt-daily-upgrade.timer
