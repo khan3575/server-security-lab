@@ -69,16 +69,18 @@ server-security-lab/
 ├── .gitignore
 ├── docs/
 │   ├── hardening-runbook.md
-│   └── troubleshooting.md
+│   ├── commands.md
+│   ├── troubleshooting.md
+│   └── case-study.md
 ├── configs/
 │   ├── ssh/            00-hardening.conf
 │   ├── fail2ban/       jail.local
-│   ├── nginx/          lab.sakib-khan.com
+│   ├── nginx/          lab, cloudflare-realip.conf
 │   └── docker/         docker-compose.yml, site/index.html, site/style.css
 ├── results/
 │   ├── before/         lynis.txt, ports.txt, nmap.txt
-│   └── after/          lynis.txt, ports.txt, nmap.txt
-└── screenshots/        01-nmap-before-after.png ... 08-site-padlock.png
+│   └── after/          lynis-after.txt, nmap-after.txt, ufw-status.txt, fail2ban-status.txt
+└── screenshots/        01-nginx-test-needs-sudo.png ... 07-cloudflare-waf-events-rate-limit.png
 ```
 
 ## Screenshots to take

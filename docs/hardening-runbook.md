@@ -15,9 +15,20 @@ Conventions:
 | 1. Create the server and measure "before" | Done |
 | 2. Harden the server (2.1 to 2.5) | Done |
 | 3. Website in Docker behind Nginx (3.1 to 3.5) | Done |
-| 4. Cloudflare (4.1 to 4.8) | Done |
-| 4.9 Cloudflare WAF rule and rate limit | **Pending** |
-| 5. Measure "after", screenshots, delete the server | Not started |
+| 4. Cloudflare (4.1 to 4.9) | Done |
+| 5. Measure "after" (5.1 to 5.6) | Done |
+| 5.7 Clean up: delete the server, DNS record, certificate and WAF rules | **Pending** |
+
+**Before and after**
+
+| Measure | Before | After |
+|---|---|---|
+| Lynis hardening index | 58 | **67** |
+| Public ports (nmap from outside) | 22 open | 22 open; 80 and 443 filtered (Cloudflare only) |
+| SSL Labs | first scan: B (Cloudflare allowed TLS 1.0/1.1) | **A+** on all 4 Cloudflare IPs |
+| Security headers | none set (no web server yet) | securityheaders.com **A+**, all 6 headers |
+| fail2ban (sshd) | not installed | 4,193 failed logins seen, 82 IPs banned |
+| Cloudflare WAF | none | `/.env` blocked (403); rate limit returned 429 after 37 requests |
 
 ---
 
@@ -446,20 +457,97 @@ sudo tail -3 /var/log/nginx/access.log
 
 **Result:** after a page load, the access log showed the visitor's real home IP (not a Cloudflare `172.x` or `162.x` address), with requests served over `HTTP/2.0`.
 
-### 4.9 WAF rule and rate limit (Cloudflare dashboard) — **PENDING**
-Planned, not done yet. In **Security → WAF**, scoped to the lab host only:
+### 4.9 WAF rule and rate limit (Cloudflare dashboard, then Mac)
+Both rules are scoped to the lab host only, so nothing changes for `sakib-khan.com` or `api.sakib-khan.com`. In the current dashboard the menu is **Application security → Security rules** (older guides call it **Security → WAF**).
 
 1. Custom rule "Block bad paths", action **Block**:
    ```
    (http.host eq "lab.sakib-khan.com" and (http.request.uri.path contains "/wp-" or http.request.uri.path contains "/.env" or http.request.uri.path contains "/.git"))
    ```
-   **Why:** bots constantly probe for WordPress logins, leaked `.env` files and exposed `.git` folders. This site has none of them, so any such request is hostile and can be blocked at Cloudflare before it reaches the server.
+   **Why:** bots constantly probe for WordPress logins, leaked `.env` files and exposed `.git` folders. This site has none of them, so any such request is hostile and is blocked at Cloudflare before it reaches the server.
 2. Rate limiting rule "Lab rate limit": expression `(http.host eq "lab.sakib-khan.com")`, 30 requests per 10 seconds per IP, action **Block** for 10 seconds.
-   **Why:** limits floods and scrapers from a single IP.
+   **Why:** limits floods, scrapers and brute-force tools coming from a single IP.
 
-Planned test from the **Mac**:
+Tested from the **Mac**:
 ```
-curl -sI https://lab.sakib-khan.com/.env | head -1      # expect 403
-for i in $(seq 1 40); do curl -s -o /dev/null -w "%{http_code} " https://lab.sakib-khan.com; done   # expect 429 near the end
+curl -sI https://lab.sakib-khan.com/.env | head -1
+for i in $(seq 1 40); do curl -s -o /dev/null -w "%{http_code} " https://lab.sakib-khan.com; done
 ```
-Then screenshot **Security → Events** for the case study.
+`-o /dev/null` throws away the page and `-w "%{http_code} "` prints only the status code of each request.
+
+**Result:** `/.env` returned **403**. In the 40-request loop, requests 1 to 37 returned `200` and the last 3 returned **429** (Too Many Requests). Both show up in Cloudflare's security events.
+
+---
+
+## Step 5: Measure "after"
+
+Same tools and same home network as in step 1, so the numbers can be compared directly. Raw outputs go in `results/after/` and screenshots in `screenshots/`, with IPs hidden.
+
+### 5.1 Lynis (lab server)
+```
+sudo lynis audit system --quick | tee ~/lynis-after.txt
+grep -i "hardening index" ~/lynis-after.txt
+```
+**Why:** the same audit as in 1.4 gives the main before/after number.
+
+**Result:** hardening index **58 → 67**.
+
+Copy it off the server from the **Mac**, then remove colour codes and IPs as in 1.6:
+```
+scp -i ~/.ssh/lab_key -o IdentitiesOnly=yes sakib@LAB_IP:~/lynis-after.txt results/after/lynis.txt
+```
+
+### 5.2 External scan (Mac)
+```
+nmap -Pn -sV LAB_IP
+nmap -Pn -p 22,80,443 LAB_IP
+```
+**Why `-Pn`:** the server no longer answers nmap's "is the host up" probes, so without `-Pn` nmap reported the host as down and stopped. `-Pn` skips that check and scans the ports anyway. See `troubleshooting.md` #9.
+
+**Result:**
+- 22/tcp **open** (SSH, key-only, fail2ban).
+- 80/tcp and 443/tcp **filtered**: they answer only Cloudflare's ranges (step 4.7), not a direct scan.
+- The only other port shown was `53/tcp tcpwrapped`, the same ISP interception as in the "before" scan (`troubleshooting.md` #3). Ports 2323 and 7512 did not appear this time.
+
+### 5.3 fail2ban totals (lab server)
+```
+sudo fail2ban-client status sshd
+```
+**Result:** Total failed **4,193**, Total banned **82**, Currently banned 0. Every one of those attempts was a bot trying SSH; none could succeed, because password login is off (2.2).
+
+### 5.4 securityheaders.com (browser)
+Scanned `https://lab.sakib-khan.com` at securityheaders.com.
+
+**Result:** **A+**, with all six headers present: Strict-Transport-Security, Content-Security-Policy, X-Frame-Options, X-Content-Type-Options, Referrer-Policy and Permissions-Policy.
+
+### 5.5 SSL Labs (browser, then Cloudflare dashboard)
+Scanned `lab.sakib-khan.com` at ssllabs.com/ssltest. It tests each of the 4 Cloudflare edge IPs (2 IPv4, 2 IPv6).
+
+**First result:** **B** on all 4. Cloudflare's edge still accepted TLS 1.0 and 1.1, which SSL Labs caps at B. The server's own `ssl_protocols TLSv1.2 TLSv1.3` (4.4) did not help, because visitors' TLS ends at Cloudflare, not at Nginx. See `troubleshooting.md` #10.
+
+**Fix (Cloudflare dashboard):** **SSL/TLS → Edge Certificates**:
+- **Minimum TLS Version:** TLS 1.2
+- **TLS 1.3:** On
+
+**Result after re-scan:** **A+** on all 4 Cloudflare IPs.
+
+### 5.6 Screenshots and raw outputs
+Screenshots in `screenshots/` (account email, account ID, server IP and home IP hidden):
+- `01-nginx-test-needs-sudo.png` (step 3.4)
+- `02-site-via-nginx-http-ip-hidden.png` (step 3.4)
+- `03-ssllabs-before-B.png` and `04-ssllabs-after-Aplus.png` (step 5.5)
+- `05-securityheaders-Aplus.png` (step 5.4)
+- `06-cloudflare-waf-events-bot-blocked.png` and `07-cloudflare-waf-events-rate-limit.png` (step 4.9)
+
+Raw outputs in `results/after/` (server IP replaced with `LAB_IP`):
+- `lynis-after.txt` (`hardening_index=67`; the before report is `results/before/lynis.txt`, index 58)
+- `nmap-after.txt` (22 open, 80 and 443 filtered)
+- `ufw-status.txt` (22 from anywhere, 80/443 from Cloudflare ranges only)
+- `fail2ban-status.txt` (Total failed 4,193, Total banned 82)
+
+### 5.7 Clean up — **PENDING**
+When the case study is finished (from `CLAUDE.md`):
+- **Hetzner:** delete the `lab` server and any snapshot. Billing stops on deletion.
+- **Cloudflare:** delete the `lab` DNS record, revoke the origin certificate, delete or pause the WAF and rate-limit rules.
+- Keep `~/.ssh/lab_key` for future labs.
+- Run `grep -rE '[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+' .` and review `git diff --staged` before the final commit.

@@ -1,0 +1,9 @@
+Status for the jail: sshd
+|- Filter
+|  |- Currently failed:	5
+|  |- Total failed:	4193
+|  `- Journal matches:	_SYSTEMD_UNIT=sshd.service + _COMM=sshd
+`- Actions
+   |- Currently banned:	0
+   |- Total banned:	82
+   `- Banned IP list:	

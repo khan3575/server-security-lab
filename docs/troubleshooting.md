@@ -116,3 +116,24 @@ The failed test did not reload Nginx, so the live site was not affected.
 **Cause:** this is expected. A Cloudflare Origin Certificate is trusted only by Cloudflare, not by browsers. With DNS only, the browser connected to the server directly.
 
 **Fix:** did not click "Proceed". Switched the record to **Proxied** and SSL/TLS to **Full (strict)**. Browsers now get Cloudflare's public certificate, and Cloudflare checks the origin certificate. `dig +short lab.sakib-khan.com` confirmed Cloudflare IPs. The warning also proved that Nginx was serving HTTPS with the right certificate.
+
+## 9. nmap says the host is down
+
+**Problem:** the "after" `nmap -sV LAB_IP` reported the host as down and scanned nothing, although the site and SSH worked.
+
+**Cause:** before scanning, nmap checks whether the host is up, using ping and probes to ports 80 and 443. None of those got an answer from the home network (80 and 443 now accept only Cloudflare's ranges, step 4.7), so nmap decided the host was offline.
+
+**Fix:** skip the host check with `-Pn`:
+```
+nmap -Pn -sV LAB_IP
+nmap -Pn -p 22,80,443 LAB_IP
+```
+Result: 22 open, 80 and 443 filtered. The only extra port was `53/tcp tcpwrapped`, the ISP interception from #3.
+
+## 10. SSL Labs gives B although Nginx allows only TLS 1.2 and 1.3
+
+**Problem:** the first SSL Labs scan of `lab.sakib-khan.com` gave **B** on all 4 Cloudflare IPs.
+
+**Cause:** with the Cloudflare proxy on, a visitor's TLS connection ends at Cloudflare's edge, not at Nginx. SSL Labs tests Cloudflare's settings, and Cloudflare still accepted TLS 1.0 and 1.1. The `ssl_protocols` line in Nginx only covers the hop from Cloudflare to the server.
+
+**Fix:** in Cloudflare, **SSL/TLS → Edge Certificates**: set **Minimum TLS Version** to TLS 1.2 and turn **TLS 1.3** on. The re-scan gave **A+** on all 4 IPs.
