@@ -1,0 +1,39 @@
+# Location on the server: /etc/nginx/sites-available/lab
+# Enabled with: sudo ln -s /etc/nginx/sites-available/lab /etc/nginx/sites-enabled/
+# Nginx 1.24 (Ubuntu 24.04): HTTP/2 is turned on in the listen line, not with "http2 on;".
+# Copied from the commands used in step 4.4. Compare with the server before committing:
+#   sudo cat /etc/nginx/sites-available/lab
+
+# Port 80: redirect everything to HTTPS
+server {
+    listen 80;
+    listen [::]:80;
+    server_name lab.sakib-khan.com;
+    return 301 https://$host$request_uri;
+}
+
+# Port 443: HTTPS with the Cloudflare origin certificate
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name lab.sakib-khan.com;
+
+    ssl_certificate     /etc/ssl/cloudflare/lab.pem;
+    ssl_certificate_key /etc/ssl/cloudflare/lab.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    server_tokens off;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+    add_header Content-Security-Policy "default-src 'self'" always;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+}
